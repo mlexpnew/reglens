@@ -4,7 +4,7 @@
 
 **Ask a question about SEBI regulations. Get a cited answer, checked by a compliance agent, with eval scores on every release.**
 
-> Status: Day 4 of 7. Agent loop live, evaluation harness live, provider fallback live. Full scored eval run and API land next.
+> Status: Day 5 of 7. Agent loop, evaluation harness and production API (auth, rate limit, PII-masked logs, `/metrics`, Docker) are live. Full scored eval results land next.
 
 ## Demo
 
@@ -24,7 +24,7 @@ vhs docs/demo.tape      # writes docs/demo.gif
 ## Why
 Compliance teams cannot trust an answer they cannot trace. RegLens refuses to answer without a citation, and every release is gated on measured faithfulness.
 
-## Architecture (target)
+## Architecture
 ```
 question -> Planner -> Retriever (ChromaDB) -> Analyst -> Compliance Checker -> cited answer
                                                    ^              |
@@ -130,6 +130,44 @@ Eval #3 hit Gemini's **free tier daily quota** after 9 questions; 27 of 36 rows 
 
 Full scored results replace this section after the next complete run.
 
+## Production API (Day 5, done)
+```
+client --X-API-Key--> FastAPI /v1/ask --> auth --> rate limit --> concurrency slot --> agent graph
+                         |                                                              |
+                         +--> JSON logs (PII masked) <-------- outcome, latency --------+
+                         +--> /metrics (Prometheus)   /healthz (liveness)   /readyz (index + graph)
+```
+| Concern | Design choice |
+|---|---|
+| Auth | `X-API-Key` checked in constant time against `REGLENS_API_KEYS`; **fails closed** when no key is configured |
+| Rate limit | Token bucket per key (`REGLENS_RATE_LIMIT`/min), `429` with `Retry-After`; rejected before any model or LLM work |
+| Back-pressure | Bounded concurrency (`REGLENS_MAX_CONCURRENCY`), `503` + `Retry-After` when saturated |
+| Failure mapping | Refusal is a normal `200` with `refused: true`; all LLM providers out of quota is `503`; internal errors are `500` with a request id, never a stack trace |
+| PII-masked logs | One JSON line per request; PAN, Aadhaar, Indian mobile, email and account numbers are masked **in the formatter**, so no handler ever sees them. Keys are logged only as an 8-char SHA-256 id |
+| Observability | `/metrics`: requests by route and status, answers by outcome (verified / refused / error), latency histogram, rejections by reason. No question text in metrics |
+| Readiness | `/readyz` returns `503` with the reason (empty index, no LLM key) instead of crashing, so orchestrators route around it |
+| Container | CPU-only torch, models baked into the image (no network on cold start), non-root user, healthcheck, index built once into a volume |
+
+```bash
+cp .env.example .env          # set REGLENS_API_KEYS and GROQ_API_KEY
+docker compose up --build     # first start ingests the circulars into the volume
+
+curl -s localhost:8000/v1/ask -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"question": "What is the Credit Risk-o-Meter?"}'
+```
+```json
+{
+  "request_id": "9f2c1a7e4b0d3e11",
+  "answer": "The Credit Risk-o-Meter is an additional disclosure ... [S1]",
+  "refused": false,
+  "verified": true,
+  "sources": [{"label": "S1", "citation": "Introduction of Credit Risk-o-Meter ... (2026-10-07), pp.1-7", "url": "https://www.sebi.gov.in/..."}],
+  "sub_queries": ["..."],
+  "latency_s": 11.8
+}
+```
+Interactive docs at `localhost:8000/docs`. The **Docker** workflow builds the image on every change and smoke-tests it end to end: 401 without a key, an off-topic refusal, a cited in-scope answer, and the metrics endpoint.
+
 ## Run locally
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -140,6 +178,7 @@ export GROQ_API_KEY=...     # free key from console.groq.com (first in the provi
 export GEMINI_API_KEY=...   # optional fallback, free key from aistudio.google.com
 reglens-ask "What is the Credit Risk-o-Meter?"
 make eval                   # add --resume to continue a run cut short by quota
+export REGLENS_API_KEYS=dev-key && make serve   # API on :8000, docs at /docs
 ```
 
 ## Project layout
@@ -148,6 +187,8 @@ src/reglens/ingest/   manifest, download, parse, chunk, store, pipeline, cli
 src/reglens/agents/   LangGraph graph, Planner, Analyst, Checker, LLM providers + fallback
 src/reglens/retrieve.py  vector retrieval + cross-encoder reranking
 src/reglens/ask.py    question CLI
+src/reglens/api/      FastAPI service: auth, rate limit, PII-masked JSON logs, metrics
+Dockerfile, docker-compose.yml   container with baked models and a persistent index volume
 tests/                unit + end-to-end tests with fakes (no network, no API key)
 data/sources.csv      source manifest
 ```
