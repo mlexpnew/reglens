@@ -1,15 +1,15 @@
-"""RegLens HTTP API.
+"""RegLens HTTP service: JSON API + web app on one FastAPI process.
 
-    POST /v1/ask    cited, checker-verified answer (API key + rate limit)
-    GET  /healthz   liveness: the process is up
-    GET  /readyz    readiness: index is loaded and the agent graph is built
-    GET  /metrics   Prometheus metrics (no question text, no keys)
+    POST /v1/ask    cited, checker-verified answer (X-API-Key + rate limit)
+    GET  /healthz   liveness        GET /readyz   index loaded, graph built
+    GET  /metrics   Prometheus      /, /app/...   web app (see reglens.web)
 
-Run: `reglens-api` (or `uvicorn reglens.api:app`). Keys come from REGLENS_API_KEYS.
+Run: `reglens-api`. Settings come from the environment (see .env.example).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -30,6 +30,8 @@ from prometheus_client import (
 from pydantic import BaseModel, Field
 
 from .. import __version__
+from ..db import Database
+from ..trust import DISCLAIMER, as_of, source_entries
 from .logs import configure_json_logging, mask_pii
 from .security import ApiKeys, RateLimiter, key_id
 
@@ -46,6 +48,10 @@ class Source(BaseModel):
     label: str
     citation: str
     url: str
+    page_url: str = ""
+    doc_id: str = ""
+    date: str = ""
+    warnings: list[str] = []
 
 
 class AskResponse(BaseModel):
@@ -60,6 +66,18 @@ class AskResponse(BaseModel):
     sub_queries: list[str]
     revisions: int
     latency_s: float
+    as_of: dict = {}
+    disclaimer: str = DISCLAIMER
+
+
+class ServiceError(Exception):
+    def __init__(self, status: int, detail: str, retry_after: int | None = None) -> None:
+        super().__init__(detail)
+        self.status, self.detail, self.retry_after = status, detail, retry_after
+
+    def http(self) -> HTTPException:
+        headers = {"Retry-After": str(self.retry_after)} if self.retry_after else None
+        return HTTPException(self.status, self.detail, headers=headers)
 
 
 def _default_graph():
@@ -72,7 +90,7 @@ def _default_graph():
 
     store = ChromaStore(settings.chroma_dir, settings.collection, settings.embed_model)
     if store.count() == 0:
-        raise RuntimeError("index is empty: run `reglens-ingest --download` first")
+        raise RuntimeError("index is empty: run `reglens-refresh` first")
     return build_graph(
         ChromaRetriever(store),
         CrossEncoderReranker(settings.rerank_model),
@@ -87,58 +105,186 @@ def _default_graph():
     )
 
 
+def _default_refresh(db: Database) -> dict:
+    from ..alerts import process_new_documents
+    from ..config import settings
+    from ..ingest.store import ChromaStore
+    from ..refresh import refresh
+
+    store = ChromaStore(settings.chroma_dir, settings.collection, settings.embed_model)
+    res = refresh(
+        db, store, settings.manifest, settings.raw_dir, settings.chunk_chars, settings.chunk_overlap
+    )
+    out = res.to_dict()
+    if res.ingested:
+        out["alerts"] = process_new_documents(db, res.ingested)
+    return out
+
+
+class Service:
+    """The one place a question becomes an answer: PII masking, back-pressure, audit log."""
+
+    def __init__(self, db: Database, max_concurrency: int, registry: CollectorRegistry) -> None:
+        self.db = db
+        self.graph = None
+        self.error: str | None = None
+        self._slots = threading.BoundedSemaphore(max_concurrency)
+        self.answers = Counter(
+            "reglens_answers_total", "Answers by outcome", ["outcome"], registry=registry
+        )
+        self.latency = Histogram(
+            "reglens_ask_latency_seconds",
+            "End-to-end ask latency",
+            buckets=(0.5, 1, 2, 5, 10, 15, 20, 30, 45, 60, 90),
+            registry=registry,
+        )
+        self.rejected = Counter(
+            "reglens_rejected_total",
+            "Requests rejected before the agent",
+            ["why"],
+            registry=registry,
+        )
+        self.refreshes = Counter(
+            "reglens_refresh_total", "Index refresh runs", ["result"], registry=registry
+        )
+
+    def ask(self, question: str, request_id: str, caller: str, user_id: int | None = None) -> dict:
+        if self.graph is None:
+            raise ServiceError(503, "service not ready", 30)
+        if not self._slots.acquire(timeout=30):
+            self.rejected.labels("busy").inc()
+            raise ServiceError(503, "busy, try again", 10)
+        # identifiers never reach the LLM providers, the logs or the audit log
+        masked = mask_pii(question)
+        t0 = time.perf_counter()
+        try:
+            result = self.graph.invoke({"question": masked})
+        except Exception as exc:
+            self.answers.labels("error").inc()
+            log.error(
+                "ask failed",
+                extra={"request_id": request_id, "caller": caller, "error": type(exc).__name__},
+            )
+            if type(exc).__name__ == "QuotaExhausted":
+                raise ServiceError(503, "LLM quota exhausted on all providers", 300) from exc
+            raise ServiceError(500, f"internal error, request_id={request_id}") from exc
+        finally:
+            self._slots.release()
+        elapsed = round(time.perf_counter() - t0, 2)
+        self.latency.observe(elapsed)
+
+        ans = result["answer"]
+        outcome = "refused" if ans.refused else ("verified" if ans.verified else "answered")
+        self.answers.labels(outcome).inc()
+        out = {
+            "request_id": request_id,
+            "question": ans.question,
+            "answer": ans.text,
+            "refused": ans.refused,
+            "verified": ans.verified,
+            "reason": ans.reason,
+            "claims": [{"text": c.text, "sources": c.sources} for c in ans.claims],
+            "sources": source_entries(ans, result.get("passages", []), self.db),
+            "sub_queries": result.get("sub_queries", []),
+            "revisions": ans.revisions,
+            "latency_s": elapsed,
+            "as_of": as_of(self.db),
+            "disclaimer": DISCLAIMER,
+        }
+        self.db.execute(
+            "INSERT INTO questions (user_id, asked_at, question, answer, refused, verified, "
+            "latency_s, as_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                user_id,
+                time.time(),
+                masked,
+                json.dumps(out),
+                int(ans.refused),
+                int(ans.verified),
+                elapsed,
+                out["as_of"]["latest_document"],
+            ),
+        )
+        log.info(
+            "ask",
+            extra={
+                "request_id": request_id,
+                "caller": caller,
+                "question": masked,
+                "outcome": outcome,
+                "claims": len(ans.claims),
+                "revisions": ans.revisions,
+                "latency_s": elapsed,
+            },
+        )
+        return out
+
+
 def create_app(
     graph_factory: Callable[[], object] = _default_graph,
     api_keys: list[str] | None = None,
     rate_limit_per_min: int | None = None,
     max_concurrency: int | None = None,
+    db: Database | None = None,
+    refresh_fn: Callable[[Database], dict] | None = None,
+    refresh_hours: float | None = None,
+    secret_key: str | None = None,
+    mailer=None,
 ) -> FastAPI:
     if api_keys is None:
         api_keys = os.getenv("REGLENS_API_KEYS", "").split(",")
     keys = ApiKeys(api_keys)
     limiter = RateLimiter(rate_limit_per_min or int(os.getenv("REGLENS_RATE_LIMIT", "10")))
-    slots = threading.BoundedSemaphore(
-        max_concurrency or int(os.getenv("REGLENS_MAX_CONCURRENCY", "2"))
-    )
+    if db is None:
+        from ..config import settings
+
+        db = Database(os.getenv("REGLENS_DB") or settings.db_path)
+    if refresh_hours is None:
+        refresh_hours = float(os.getenv("REGLENS_REFRESH_HOURS", "0"))
 
     registry = CollectorRegistry()
     requests_total = Counter(
         "reglens_http_requests_total", "HTTP requests", ["path", "status"], registry=registry
     )
-    answers_total = Counter(
-        "reglens_answers_total", "Answers by outcome", ["outcome"], registry=registry
-    )
-    latency = Histogram(
-        "reglens_ask_latency_seconds",
-        "End-to-end /v1/ask latency",
-        buckets=(0.5, 1, 2, 5, 10, 15, 20, 30, 45, 60, 90),
-        registry=registry,
-    )
-    rejected = Counter(
-        "reglens_rejected_total", "Requests rejected before the agent", ["why"], registry=registry
-    )
+    svc = Service(db, max_concurrency or int(os.getenv("REGLENS_MAX_CONCURRENCY", "2")), registry)
+    stop = threading.Event()
 
-    state: dict = {"graph": None, "error": None}
+    def refresh_loop() -> None:
+        fn = refresh_fn or _default_refresh
+        while not stop.is_set():
+            try:
+                res = fn(db)
+                svc.refreshes.labels("ok").inc()
+                log.info("refresh", extra={"result": str(res)[:500]})
+            except Exception as exc:
+                svc.refreshes.labels("error").inc()
+                log.error("refresh failed", extra={"error": f"{type(exc).__name__}: {exc}"})
+            stop.wait(refresh_hours * 3600)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if not len(keys):
             log.warning("REGLENS_API_KEYS is empty: every /v1/ask call will be rejected")
         try:
-            state["graph"] = graph_factory()
+            svc.graph = graph_factory()
             log.info("agent graph ready")
         except Exception as exc:  # stay up so /readyz can report why
-            state["error"] = str(exc)
+            svc.error = str(exc)
             log.error("agent graph failed to build", extra={"error": str(exc)})
+        if refresh_hours > 0:
+            threading.Thread(target=refresh_loop, name="refresh", daemon=True).start()
         yield
+        stop.set()
 
     app = FastAPI(
-        title="RegLens API",
+        title="RegLens",
         version=__version__,
-        description="Cited, checker-verified answers over SEBI circulars.",
         lifespan=lifespan,
+        description="Cited, checker-verified answers over SEBI circulars.",
     )
     app.state.registry = registry
+    app.state.service = svc
+    app.state.db = db
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
@@ -146,6 +292,8 @@ def create_app(
         request.state.request_id = rid
         response = await call_next(request)
         response.headers["X-Request-ID"] = rid
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
         route = request.scope.get("route")
         requests_total.labels(getattr(route, "path", "unmatched"), response.status_code).inc()
         return response
@@ -156,93 +304,36 @@ def create_app(
 
     @app.get("/readyz")
     def readyz():
-        if state["graph"] is None:
+        if svc.graph is None:
             return JSONResponse(
-                {"status": "not_ready", "error": state["error"] or "starting"}, status_code=503
+                {"status": "not_ready", "error": svc.error or "starting"}, status_code=503
             )
-        return {"status": "ready"}
+        return {"status": "ready", "as_of": as_of(db)}
 
     @app.get("/metrics")
     def metrics():
         return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
     @app.post("/v1/ask", response_model=AskResponse)
-    def ask(
-        body: AskRequest,
-        request: Request,
-        response: Response,
-        x_api_key: str | None = Header(default=None),
-    ):
-        rid = request.state.request_id
+    def ask(body: AskRequest, request: Request, x_api_key: str | None = Header(default=None)):
         if not keys.valid(x_api_key):
-            rejected.labels("auth").inc()
+            svc.rejected.labels("auth").inc()
             raise HTTPException(401, "missing or invalid X-API-Key")
         caller = key_id(x_api_key)
         wait = limiter.acquire(caller)
         if wait:
-            rejected.labels("rate_limit").inc()
+            svc.rejected.labels("rate_limit").inc()
             raise HTTPException(
                 429, "rate limit exceeded", headers={"Retry-After": str(int(wait) + 1)}
             )
-        graph = state["graph"]
-        if graph is None:
-            raise HTTPException(503, "service not ready", headers={"Retry-After": "30"})
-        if not slots.acquire(timeout=30):
-            rejected.labels("busy").inc()
-            raise HTTPException(503, "busy, try again", headers={"Retry-After": "10"})
-
-        t0 = time.perf_counter()
         try:
-            result = graph.invoke({"question": body.question})
-        except Exception as exc:
-            answers_total.labels("error").inc()
-            quota = type(exc).__name__ == "QuotaExhausted"
-            log.error(
-                "ask failed",
-                extra={"request_id": rid, "caller": caller, "error": f"{type(exc).__name__}"},
-            )
-            if quota:
-                raise HTTPException(
-                    503, "LLM quota exhausted on all providers", headers={"Retry-After": "300"}
-                ) from exc
-            raise HTTPException(500, f"internal error, request_id={rid}") from exc
-        finally:
-            slots.release()
-        elapsed = round(time.perf_counter() - t0, 2)
-        latency.observe(elapsed)
+            return svc.ask(body.question, request.state.request_id, caller)
+        except ServiceError as exc:
+            raise exc.http() from exc
 
-        ans = result["answer"]
-        outcome = "refused" if ans.refused else ("verified" if ans.verified else "answered")
-        answers_total.labels(outcome).inc()
-        log.info(
-            "ask",
-            extra={
-                "request_id": rid,
-                "caller": caller,
-                "question": mask_pii(body.question),
-                "outcome": outcome,
-                "claims": len(ans.claims),
-                "revisions": ans.revisions,
-                "latency_s": elapsed,
-            },
-        )
-        return AskResponse(
-            request_id=rid,
-            question=ans.question,
-            answer=ans.text,
-            refused=ans.refused,
-            verified=ans.verified,
-            reason=ans.reason,
-            claims=[{"text": c.text, "sources": c.sources} for c in ans.claims],
-            sources=[
-                Source(label=lbl, citation=cit, url=ans.urls.get(lbl, ""))
-                for lbl, cit in ans.citations.items()
-            ],
-            sub_queries=result.get("sub_queries", []),
-            revisions=ans.revisions,
-            latency_s=elapsed,
-        )
+    from ..web import mount_web
 
+    mount_web(app, svc, db, secret_key=secret_key, mailer=mailer)
     return app
 
 
@@ -256,6 +347,7 @@ def main() -> None:
         port=int(os.getenv("PORT", "8000")),
         log_config=None,
         access_log=False,
+        proxy_headers=True,
     )
 
 

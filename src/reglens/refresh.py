@@ -21,7 +21,7 @@ from pathlib import Path
 from .db import Database
 from .ingest import facts as F
 from .ingest.download import download_all
-from .ingest.manifest import load_manifest
+from .ingest.manifest import load_manifest, write_manifest
 from .ingest.pipeline import ingest
 
 log = logging.getLogger(__name__)
@@ -57,6 +57,19 @@ def record_documents(db: Database, docs: list[dict]) -> int:
     return n
 
 
+def merge_seed(manifest: Path, seed: Path | None) -> int:
+    """Add documents shipped with a new release to a manifest kept on a data volume."""
+    if seed is None or not seed.exists() or seed.resolve() == manifest.resolve():
+        return 0
+    current = load_manifest(manifest) if manifest.exists() else []
+    ids, urls = {s.doc_id for s in current}, {s.url.lower() for s in current}
+    new = [s for s in load_manifest(seed) if s.doc_id not in ids and s.url.lower() not in urls]
+    if new or not manifest.exists():
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        write_manifest(manifest, current + new)
+    return len(new)
+
+
 def refresh(
     db: Database,
     store,
@@ -67,9 +80,11 @@ def refresh(
     discover: bool = True,
     discover_fn=None,
     download_fn=download_all,
+    seed_manifest: Path | None = None,
 ) -> RefreshResult:
     t0 = time.perf_counter()
     res = RefreshResult()
+    merge_seed(manifest, seed_manifest)
     if discover:
         from .ingest.discover import discover as default_discover
 

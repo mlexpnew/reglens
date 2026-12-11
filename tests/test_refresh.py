@@ -62,3 +62,21 @@ def test_refresh_ingests_once_records_facts_and_links(tmp_path):
     assert again.ingested == []  # already known: never re-ingested
     assert db.get_meta("last_refresh")
     shutil.rmtree(raw)
+
+
+def test_merge_seed_adds_new_release_documents_once(tmp_path):
+    from reglens.ingest.manifest import load_manifest
+    from reglens.refresh import merge_seed
+
+    seed = tmp_path / "seed.csv"
+    seed.write_text(
+        "doc_id,circular_no,title,date,url\n"
+        "aa,,A,2026-01-01,https://x/a.pdf\nbb,,B,2026-02-01,https://x/b.pdf\n"
+    )
+    vol = tmp_path / "vol" / "sources.csv"
+    assert merge_seed(vol, seed) == 2  # empty volume gets the seed
+    vol.write_text(vol.read_text() + "cc,,C,2026-03-01,https://x/c.pdf,circular,\n")  # discovered
+    seed.write_text(seed.read_text() + "dd,,D,2026-04-01,https://x/d.pdf\n")  # new release
+    assert merge_seed(vol, seed) == 1
+    assert sorted(s.doc_id for s in load_manifest(vol)) == ["aa", "bb", "cc", "dd"]
+    assert merge_seed(vol, seed) == 0

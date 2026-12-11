@@ -1,8 +1,9 @@
 #!/bin/sh
-# Build the index once; later starts reuse the /data volume.
+# First start: discover, download and index SEBI documents into the /data volume.
+# Later starts reuse it; the API keeps it current every REGLENS_REFRESH_HOURS.
 set -e
-if [ ! -d "$REGLENS_CHROMA_DIR" ] || [ -z "$(ls -A "$REGLENS_CHROMA_DIR" 2>/dev/null)" ]; then
-  echo '{"level":"INFO","msg":"index missing, ingesting SEBI circulars"}'
-  python -m reglens.ingest.cli --download > /tmp/ingest_report.json
+if [ ! -f "$REGLENS_DB" ] || [ ! -d "$REGLENS_CHROMA_DIR" ] || [ -z "$(ls -A "$REGLENS_CHROMA_DIR" 2>/dev/null)" ]; then
+  echo '{"level":"INFO","msg":"first start: building the SEBI index"}'
+  reglens-refresh ${REGLENS_FIRST_REFRESH_ARGS:-} > /tmp/refresh_report.json
 fi
 exec "$@"

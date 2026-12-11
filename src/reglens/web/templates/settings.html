@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Settings · RegLens{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+{% if saved %}<p class="alert ok">Saved.</p>{% endif %}
+<section class="card">
+  <form method="post" action="/app/settings" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Name <input name="name" value="{{ user.name }}" maxlength="80"></label>
+    <label>Email <input value="{{ user.email }}" disabled></label>
+    <fieldset><legend>Alert me about circulars addressed to</legend>
+      {% set mine = user.audiences.split(',') %}
+      {% for code in SELECTABLE %}<label class="check"><input type="checkbox" name="audiences" value="{{ code }}" {{ 'checked' if code in mine }}> {{ AUDIENCE_NAMES[code] }}</label>{% endfor %}
+    </fieldset>
+    <label class="check"><input type="checkbox" name="alerts" {{ 'checked' if user.alerts }}> Email me when a new circular applies to me</label>
+    <button class="btn">Save</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Your data</h2>
+  <p class="muted">Under India's Digital Personal Data Protection Act you can get a copy of your data or erase it at any time.</p>
+  <form method="post" action="/app/settings/export" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn ghost">Download my data (JSON)</button></form>
+  <details class="danger">
+    <summary>Delete my account</summary>
+    {% if delete_error %}<p class="alert error">{{ delete_error }}</p>{% endif %}
+    <form method="post" action="/app/settings/delete" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Type your email to confirm <input name="confirm_email" required></label>
+      <button class="btn danger">Permanently delete account</button>
+    </form>
+  </details>
+</section>
+{% endblock %}

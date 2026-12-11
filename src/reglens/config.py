@@ -11,6 +11,8 @@ from pathlib import Path
 class Settings:
     raw_dir: Path = Path(os.getenv("REGLENS_RAW_DIR", "data/raw"))
     manifest: Path = Path(os.getenv("REGLENS_MANIFEST", "data/sources.csv"))
+    # documents shipped with the code; merged into `manifest` when it lives elsewhere
+    seed_manifest: Path = Path(os.getenv("REGLENS_SEED_MANIFEST", "data/sources.csv"))
     chroma_dir: Path = Path(os.getenv("REGLENS_CHROMA_DIR", "data/chroma"))
     db_path: Path = Path(os.getenv("REGLENS_DB", "data/app/reglens.db"))
     collection: str = os.getenv("REGLENS_COLLECTION", "sebi_circulars")

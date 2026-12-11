@@ -66,11 +66,16 @@ def rss_pages(xml_text: str) -> list[tuple[str, str]]:
     """(title, page_url) for legal documents in the feed."""
     out = []
     root = ET.fromstring(xml_text.encode())
-    for item in root.iter("item"):
-        link = (item.findtext("link") or "").strip()
+    items = list(root.iter("item"))
+    for item in items:
+        link = (item.findtext("link") or "").strip().replace("http://", "https://", 1)
         title = html.unescape(_TAGS.sub("", item.findtext("title") or "")).strip()
         if _DOC_PAGE.fullmatch(link):
             out.append((title, link))
+    sample = [(i.findtext("link") or "").strip() for i in items[:3]]
+    log.info(
+        "rss: %d of %d items are legal documents (first links: %s)", len(out), len(items), sample
+    )
     return out
 
 

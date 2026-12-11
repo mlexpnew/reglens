@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/app/history">← Audit log</a></p>
+<section class="card">
+  <p class="eyebrow">{{ fmt_ts(row.asked_at) }}</p>
+  <h2>{{ row.question }}</h2>
+  {% set left = '' %}
+  {% include "_answer.html" %}
+</section>
+{% endblock %}
