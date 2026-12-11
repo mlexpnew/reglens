@@ -89,7 +89,8 @@ def refresh(
         from .ingest.discover import discover as default_discover
 
         try:
-            res.discovered = [s.doc_id for s in (discover_fn or default_discover)(manifest)]
+            fn = discover_fn or (lambda m: default_discover(m, use_listings=True))
+            res.discovered = [s.doc_id for s in fn(manifest)]
         except Exception as exc:  # SEBI down: still ingest what we have
             log.warning("discovery failed: %s", exc)
     sources = load_manifest(manifest)

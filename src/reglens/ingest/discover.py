@@ -26,12 +26,20 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urljoin
 
 from .manifest import Source, load_manifest, write_manifest
 
 log = logging.getLogger(__name__)
 BASE = "https://www.sebi.gov.in"
 RSS_URL = f"{BASE}/sebirss.xml"
+# First page of each legal listing (newest first). Checked daily alongside the RSS feed,
+# because the feed holds only the latest ~30 items and orders can push circulars out.
+LISTINGS = [
+    f"{BASE}/sebiweb/home/HomeAction.do?doListing=yes&sid=1&ssid=7&smid=0",  # circulars
+    f"{BASE}/sebiweb/home/HomeAction.do?doListing=yes&sid=1&ssid=6&smid=0",  # master circulars
+    f"{BASE}/sebiweb/home/HomeAction.do?doListing=yes&sid=1&ssid=3&smid=0",  # regulations
+]
 _DOC_PAGE = re.compile(
     r"https://www\.sebi\.gov\.in/legal/(?P<sec>circulars|master-circulars|regulations)/"
     r"[a-z]{3}-\d{4}/[^\"'<>\s]+?_(?P<id>\d+)\.html"
@@ -79,13 +87,15 @@ def rss_pages(xml_text: str) -> list[tuple[str, str]]:
     return out
 
 
-def listing_pages(page_html: str, match: str | None = None) -> list[tuple[str, str]]:
+def listing_pages(
+    page_html: str, match: str | None = None, base_url: str = BASE + "/"
+) -> list[tuple[str, str]]:
     """Every legal document link on a listing page, with its anchor text as the title."""
     out, seen = [], set()
     for m in re.finditer(r"<a[^>]+href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", page_html, re.I | re.S):
-        href = html.unescape(m.group(1))
-        if href.startswith("/"):
-            href = BASE + href
+        href = urljoin(base_url, html.unescape(m.group(1)).strip()).replace(
+            "http://", "https://", 1
+        )
         if not _DOC_PAGE.fullmatch(href) or href in seen:
             continue
         title = re.sub(r"\s+", " ", html.unescape(_TAGS.sub("", m.group(2)))).strip()
@@ -177,13 +187,20 @@ def discover(
     listings: list[str] | None = None,
     match: str | None = None,
     use_rss: bool = True,
+    use_listings: bool = False,
     dry_run: bool = False,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[Source]:
     existing = load_manifest(manifest)
     candidates: list[tuple[str, str]] = [("", p) for p in pages or []]
-    for url in listings or []:
-        candidates += listing_pages(fetch(url), match)
+    for url in list(listings or []) + (LISTINGS if use_listings else []):
+        try:
+            found = listing_pages(fetch(url), match, base_url=url)
+        except Exception as exc:  # one listing down must not stop the others
+            log.warning("listing %s failed: %s", url, exc)
+            continue
+        log.info("listing: %d documents on %s", len(found), url)
+        candidates += found
     if use_rss:
         candidates += rss_pages(fetch(RSS_URL))
     new = resolve(candidates, existing, fetch, sleep=sleep)
@@ -200,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--listing", action="append", default=[], help="a listing page URL")
     p.add_argument("--match", help="regex on titles from listing pages")
     p.add_argument("--no-rss", action="store_true")
+    p.add_argument("--no-listings", action="store_true", help="skip SEBI's legal listings")
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(message)s")
@@ -209,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         listings=args.listing,
         match=args.match,
         use_rss=not args.no_rss,
+        use_listings=not args.no_listings,
         dry_run=args.dry_run,
     )
     print(json.dumps([s.__dict__ for s in new], indent=1))

@@ -67,3 +67,33 @@ def test_discover_appends_new_and_skips_known(tmp_path):
     assert rows[1].page_url.endswith("_99600.html")
     again = D.discover(m, fetch=fetch, sleep=lambda s: None)
     assert again == []
+
+
+def test_default_listings_are_used_and_relative_links_resolved(tmp_path):
+    m = tmp_path / "sources.csv"
+    m.write_text("doc_id,circular_no,title,date,url\n")
+    listing = '<a href="../../legal/circulars/oct-2026/review-of-call-records_105500.html">X</a>'
+
+    def fetch(url):
+        if url == D.RSS_URL:
+            return "<rss><channel></channel></rss>"
+        if "HomeAction" in url:
+            return listing if "ssid=7" in url else "<html></html>"
+        return PAGE
+
+    new = D.discover(m, fetch=fetch, use_listings=True, sleep=lambda s: None)
+    assert [s.page_url for s in new] == [
+        "https://www.sebi.gov.in/legal/circulars/oct-2026/review-of-call-records_105500.html"
+    ]
+
+
+def test_one_failing_listing_does_not_stop_discovery(tmp_path):
+    m = tmp_path / "sources.csv"
+    m.write_text("doc_id,circular_no,title,date,url\n")
+
+    def fetch(url):
+        if "HomeAction" in url:
+            raise ConnectionError("down")
+        return RSS if url == D.RSS_URL else PAGE
+
+    assert len(D.discover(m, fetch=fetch, use_listings=True, sleep=lambda s: None)) == 1
