@@ -5,6 +5,8 @@ name: Discover
 on:
   schedule:
     - cron: "47 2 * * *" # 08:17 IST, after SEBI's morning uploads
+  pull_request: # smoke test against live SEBI pages, never commits
+    paths: ["src/reglens/ingest/discover.py", ".github/workflows/discover.yml"]
   workflow_dispatch:
     inputs:
       pages:
@@ -44,10 +46,10 @@ jobs:
       - run: pip install -e .
       - name: Discover
         env:
-          PAGES: ${{ inputs.pages }}
+          PAGES: ${{ github.event_name == 'pull_request' && 'https://www.sebi.gov.in/legal/master-circulars/feb-2026/master-circular-for-research-analysts_99571.html https://www.sebi.gov.in/legal/circulars/mar-2026/clarification-regarding-eligibility-of-members-of-the-institute-of-cost-accountants-of-india-to-conduct-annual-audit-of-investment-advisers_100561.html' || inputs.pages }}
           LISTING: ${{ inputs.listing }}
           MATCH: ${{ inputs.match }}
-          DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
+          DRY: ${{ (inputs.dry_run || github.event_name == 'pull_request') && '--dry-run' || '' }}
         run: |
           args=""
           for p in $PAGES; do args="$args --page $p"; done
@@ -62,10 +64,10 @@ jobs:
           echo "NEW=$n" >> "$GITHUB_ENV"
           {
             echo "### Discovered $n new document(s)"
-            python -c "import json;[print(f\"- {d['date']} [{d['kind']}] {d['title']}\") for d in json.load(open('new.json'))]"
+            python -c "import json;[print(f\"- {d['date']} [{d['kind']}] {d['title']} ({d['url']})\") for d in json.load(open('new.json'))]"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Commit manifest
-        if: env.NEW != '0' && !inputs.dry_run
+        if: env.NEW != '0' && !inputs.dry_run && github.event_name != 'pull_request'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
