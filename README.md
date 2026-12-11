@@ -134,7 +134,7 @@ Eval #3 hit Gemini's **free tier daily quota** after 9 questions; 27 of 36 rows 
 
 | Fix | What it does |
 |---|---|
-| Provider chain | `REGLENS_LLM="groq:llama-3.3-70b-versatile,gemini:gemini-2.5-flash"`: Groq first, Gemini as fallback; Ollama and OpenRouter also supported. Providers without a key are skipped |
+| Provider chain | `REGLENS_LLM="groq:openai/gpt-oss-120b,gemini:gemini-2.5-flash"`: Groq first, Gemini as fallback; Ollama and OpenRouter also supported. Providers without a key are skipped |
 | Quota aware | A daily quota 429 is detected and never retried; remaining questions are marked **skipped**, not wrong |
 | Checkpoint + resume | Every row is saved as it finishes; `--resume` (or the workflow's *resume* box) runs only what is missing |
 | Coverage gate | The report shows `completed / total` per config, and the run **fails** below 90% coverage, so partial runs can never pass as results |

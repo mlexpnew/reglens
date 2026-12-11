@@ -94,7 +94,7 @@ def test_openai_compatible_client_sends_deterministic_json_request():
     assert seen["headers"]["Authorization"] == "Bearer k"
     assert seen["body"]["temperature"] == 0
     assert seen["body"]["response_format"] == {"type": "json_object"}
-    assert llm.name == "groq:llama-3.3-70b-versatile"
+    assert llm.name == "groq:openai/gpt-oss-120b"
 
 
 def test_local_ollama_needs_no_key_and_hosted_providers_do(monkeypatch):
@@ -149,3 +149,23 @@ def test_build_llm_skips_unconfigured_providers():
         build_llm("groq", {"groq": missing})
     with pytest.raises(LLMConfigError):
         build_llm("nope:x", {})
+
+
+def test_fallback_moves_on_when_model_is_retired_or_key_is_bad():
+    from reglens.agents.llm import LLMHTTPError
+
+    retired = LLMHTTPError(404, "The model `llama-3.3-70b-versatile` does not exist")
+    chain = FallbackLLM([Named("groq", retired), Named("gemini")], log_fn=lambda m: None)
+    assert chain.complete_json("p") and chain.active == "gemini"
+    bad_key = LLMHTTPError(401, "invalid api key")
+    chain = FallbackLLM([Named("groq", bad_key), Named("gemini")], log_fn=lambda m: None)
+    assert chain.complete_json("p") and chain.active == "gemini"
+
+
+def test_last_provider_unusable_raises_the_real_error_not_quota():
+    from reglens.agents.llm import LLMHTTPError
+
+    with pytest.raises(LLMHTTPError, match="404"):
+        FallbackLLM(
+            [Named("only", LLMHTTPError(404, "no model"))], log_fn=lambda m: None
+        ).complete_json("p")
