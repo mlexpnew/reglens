@@ -2,20 +2,32 @@
 
 ![CI](https://github.com/mlexpnew/reglens/actions/workflows/ci.yml/badge.svg?branch=main)
 
-**Ask a question about SEBI regulations. Get a cited answer, checked by a compliance agent, with eval scores on every release.**
+**SEBI compliance assistant for Research Analysts and Investment Advisers: alerts for every new circular that applies to you, and answers with the exact page to cite.**
 
-> Status: **v1.0, complete.** Multi-agent RAG, deterministic eval on 36 labeled questions, and a production API in Docker, all verified in CI.
+> Status: **v2.0, product.** Automatic SEBI coverage, email alerts, web app with accounts and Razorpay billing, trust signals on every answer, DPDP-ready data controls. Multi-agent RAG, deterministic eval on 36 labeled questions, Docker image smoke-tested in CI.
 
-### Results at a glance ([full eval run](https://github.com/mlexpnew/reglens/actions/runs/48742330199))
+![RegLens web app answering a question with a page-level citation and an amendment warning](docs/screenshots/app-demo-data.png)
+_Web app with demo data: each claim links to its page, and a cited circular that a newer one amended is flagged._
+
+### Results at a glance ([latest eval run](https://github.com/mlexpnew/reglens/actions/runs/48776128886))
 | | Score |
 |---|---|
-| Citation precision / recall | **100% / 100%** |
+| Fully correct answers (answerable questions) | **100%** (was 87% before date-aware retrieval) |
+| Citation precision / recall | **98% / 100%** |
 | Refusal accuracy on unanswerable + off-topic questions | **100%** (0 hallucinated answers) |
 | Claims with a number not found in the cited page | **0%** |
-| Fully correct answers (answerable questions) | **87%** with Checker, 90% without |
-| Correct circular ranked first by retrieval | 95% (100% in top 4) |
-| Latency p50 / p95 | 5.5 s / 15.3 s |
+| Correct circular ranked first by retrieval | 95% (98% in top 4) |
+| Latency p50 / p95 | 6.3 s / 16.9 s |
 
+## Product
+| Feature | What it does |
+|---|---|
+| **Automatic coverage** | Checks SEBI's RSS feed and its circulars, master circulars and regulations listings every day; new documents are downloaded and indexed with no manual step. A live run found 88 documents, including the RA and IA master circulars |
+| **Alerts** | Each new circular is tagged by who it is addressed to ("To, All registered Research Analysts"). Subscribers to that licence get one email with a summary, the actions and the deadline, each linked to its page. Actions whose numbers are not on the cited page are dropped |
+| **Web app** | Sign up, pick your licences, ask in plain English, browse circulars for your licence with their dates and actions, keep an audit log of every answer |
+| **Trust signals** | Every answer shows how current the index is, links each claim to the exact PDF page, and warns when a cited circular has been amended or superseded by a newer one |
+| **Privacy** | PAN, Aadhaar, phone, email and account numbers are masked before the question reaches any LLM, the logs or the audit log. Data export and account erasure in Settings; consent at sign-up |
+| **Plans and billing** | Free: 20 answers a month. Pro (₹1,999 a month, set by env): 500 answers and CSV audit export. Razorpay orders, signature-checked checkout, verified webhooks, applied exactly once |
 
 ## Demo
 
@@ -23,7 +35,7 @@
 
 _Real run, not sped up: about 20 s of model loading, then a verified answer in 16 s; the off-topic question is refused in about 1 s with no LLM call._
 
-**Try it in 1 minute, no install:** Actions > Ask > Run workflow, type a question, read the cited answer in the job log ([example run](https://github.com/mlexpnew/reglens/actions/runs/40467064514)).
+**Try the agent in 1 minute, no install:** Actions > Ask > Run workflow, type a question, read the cited answer in the job log ([example run](https://github.com/mlexpnew/reglens/actions/runs/40467064514)).
 
 **Record a terminal demo** (a real run, needs `GEMINI_API_KEY` and `make ingest` first):
 
@@ -139,7 +151,7 @@ Eval #3 hit Gemini's **free tier daily quota** after 9 questions; 27 of 36 rows 
 | Checkpoint + resume | Every row is saved as it finishes; `--resume` (or the workflow's *resume* box) runs only what is missing |
 | Coverage gate | The report shows `completed / total` per config, and the run **fails** below 90% coverage, so partial runs can never pass as results |
 
-### Final scored run ([Eval, 11 Dec 2026](https://github.com/mlexpnew/reglens/actions/runs/48742330199))
+### v1.0 baseline run ([Eval, 11 Dec 2026](https://github.com/mlexpnew/reglens/actions/runs/48742330199))
 36/36 questions completed per config, 0 errors, 0 quota skips. LLM: `gemini-2.5-flash`. Full per-question table: [docs/eval/report-2026-12-11.md](docs/eval/report-2026-12-11.md).
 
 | Metric | full (Planner + Checker) | no_checker |
@@ -157,7 +169,19 @@ Eval #3 hit Gemini's **free tier daily quota** after 9 questions; 27 of 36 rows 
 **What the ablation says (reported as measured, not as hoped):**
 - **The system never answered wrongly.** In both configs every miss was a *refusal*, never a wrong or uncited answer. For compliance, that is the failure mode you want.
 - **The Checker did not raise accuracy on this set.** The code-level citation check in the Analyst already kept ungrounded claims at 0%, so the Checker found nothing to fix and cost +0.9 LLM calls, +60% tokens and one extra over-cautious refusal (`angel-2`). It stays on by default as defence in depth for weaker models and harder questions, and can be switched off with `REGLENS_USE_CHECKER=0` where cost matters more.
-- **Main failure mode: effective dates.** 3 of the 4 misses ask *when* a circular takes effect (`epi-2`, `ra-3`, `cas-2`). That sentence sits in the closing paragraph of a circular, next to boilerplate, and ranks low. Next fix: tag "comes into force / effective from" passages at ingest and add a date sub-query in the Planner, then re-measure.
+- **Main failure mode was effective dates** (`epi-2`, `ra-3`, `cas-2`): the sentence sits in a closing paragraph next to boilerplate and ranked low.
+
+### Fix: date-aware retrieval ([Eval, same LLM](https://github.com/mlexpnew/reglens/actions/runs/48776128886))
+Each document now gets an extra **key dates** chunk at ingest: every sentence that says when something takes effect or is due ("shall come into force", "with effect from", "within 30 days", "until September 03, 2026"), with its page. No LLM involved.
+
+| Metric (`gemini-2.5-flash`, full config) | Before | After |
+|---|---|---|
+| Fully correct answers | 87% | **100%** |
+| Effective-date questions answered | 0 of 3 | **3 of 3** |
+| Citation precision | 100% | 98% (one answer also cited the RA master circular it amends) |
+| Ungrounded numbers / refusal accuracy | 0% / 100% | 0% / 100% |
+
+Same model before and after. Three of the four recovered questions are the date questions the fix targets; the fourth (`angel-2`) was an over-cautious refusal and is most likely run-to-run variation, so read 100% as one run, not a guarantee. On Groq `gpt-oss-120b` the same build scores 97% (`angel-2` refused again). Full table: [docs/eval/report-2026-12-11-date-fix.md](docs/eval/report-2026-12-11-date-fix.md).
 
 ## Production API
 ```
@@ -178,11 +202,9 @@ client --X-API-Key--> FastAPI /v1/ask --> auth --> rate limit --> concurrency sl
 | Container | CPU-only torch, models baked into the image (no network on cold start), non-root user, healthcheck, index built once into a volume |
 
 ```bash
-cp .env.example .env          # set REGLENS_API_KEYS and GROQ_API_KEY
-docker compose up --build     # first start ingests the circulars into the volume
-
-curl -s localhost:8000/v1/ask -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"question": "What is the Credit Risk-o-Meter?"}'
+cp .env.example .env          # set REGLENS_SECRET_KEY, GROQ_API_KEY, and optionally SMTP_* and RAZORPAY_*
+docker compose up --build     # first start indexes the seed documents, then refreshes every 6 h
+open http://localhost:8000    # web app; JSON API at /v1/ask, docs at /docs
 ```
 ```json
 {
@@ -207,7 +229,8 @@ export GROQ_API_KEY=...     # free key from console.groq.com (first in the provi
 export GEMINI_API_KEY=...   # optional fallback, free key from aistudio.google.com
 reglens-ask "What is the Credit Risk-o-Meter?"
 make eval                   # add --resume to continue a run cut short by quota
-export REGLENS_API_KEYS=dev-key && make serve   # API on :8000, docs at /docs
+reglens-refresh             # discover new SEBI documents and index them
+export REGLENS_SECRET_KEY=dev && make serve   # web app and API on :8000
 ```
 
 ## Project layout
@@ -217,14 +240,22 @@ src/reglens/agents/   LangGraph graph, Planner, Analyst, Checker, LLM providers 
 src/reglens/retrieve.py  vector retrieval + cross-encoder reranking
 src/reglens/ask.py    question CLI
 src/reglens/api/      FastAPI service: auth, rate limit, PII-masked JSON logs, metrics
+src/reglens/web/      web app: accounts, plans, Razorpay billing, templates
+src/reglens/ingest/discover.py  SEBI RSS + listings discovery
+src/reglens/ingest/facts.py     key dates, addressees, supersedes/amends links (no LLM)
+src/reglens/refresh.py  discover -> download -> ingest -> record; reglens-refresh
+src/reglens/alerts.py   cited circular summaries and email digests
+src/reglens/trust.py    as-of date and amended/superseded warnings on every answer
+src/reglens/db.py       SQLite: documents, users, audit log, alerts, payments
 Dockerfile, docker-compose.yml   container with baked models and a persistent index volume
 tests/                unit + end-to-end tests with fakes (no network, no API key)
 data/sources.csv      source manifest
 ```
 
 ## Limitations and next steps
-- Effective-date questions are the weakest category (see evaluation); date-aware retrieval is the next fix.
-- 12 circulars indexed; scaling to the full SEBI archive needs scheduled ingestion and metadata filters (by date, by intermediary).
-- Rate limiting is per process; multiple replicas need a shared store such as Redis.
+- Discovery covers the newest page of each SEBI listing plus the RSS feed; older archives are backfilled with `reglens-discover --listing URL`.
+- Retrieval does not yet filter by licence or date; with thousands of documents that becomes the next accuracy lever.
+- The privacy policy and terms are a starting template; have a lawyer review them before charging customers.
+- Rate limiting and the SQLite database are per process; several replicas need Redis and Postgres.
 - Scanned PDFs without a text layer are skipped (OCR planned).
 - Not legal advice.

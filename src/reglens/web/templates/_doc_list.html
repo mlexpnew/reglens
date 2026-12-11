@@ -1,0 +1,11 @@
+{% if not docs %}<p class="muted">No circulars indexed for your licence yet. They appear here as SEBI publishes them.</p>{% endif %}
+<ul class="docs">
+{% for d in docs %}
+  <li class="card doc">
+    <a href="/app/circulars/{{ d.doc_id }}"><strong>{{ d.title }}</strong></a>
+    <div class="meta">{{ d.date }} · {{ d.kind.replace('-', ' ') }}{% for a in d.audiences %} <span class="tag">{{ AUDIENCE_NAMES.get(a, a) }}</span>{% endfor %}</div>
+    {% if d.summary and d.summary.summary %}<p>{{ d.summary.summary }}</p>{% endif %}
+    {% if d.summary and d.summary.deadline %}<p class="deadline">⏰ {{ d.summary.deadline }}</p>{% endif %}
+  </li>
+{% endfor %}
+</ul>

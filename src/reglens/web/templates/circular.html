@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ d.title }} · RegLens{% endblock %}
+{% block content %}
+<p><a href="/app/circulars">← Circulars</a></p>
+<article class="card">
+  <p class="eyebrow">{{ d.kind.replace('-', ' ') }} · {{ d.date }}{% if d.circular_no %} · {{ d.circular_no }}{% endif %}</p>
+  <h1>{{ d.title }}</h1>
+  <p>{% for a in d.audiences %}<span class="tag">{{ AUDIENCE_NAMES.get(a, a) }}</span> {% endfor %}</p>
+  {% for r in rel.changed_by %}
+    <div class="alert warn">⚠ {{ 'Superseded' if r.kind == 'supersedes' else 'Amended' }} by <a href="/app/circulars/{{ r.doc_id }}">{{ r.title }}</a> ({{ r.date }}). Read it together with this one.</div>
+  {% endfor %}
+  {% set s = d.summary %}
+  {% if s %}
+    {% if s.summary %}<h3>What changed</h3><p>{{ s.summary }}</p>{% endif %}
+    {% if s.deadline %}<h3>Deadline</h3><p class="deadline">⏰ {{ s.deadline }} {% for p in s.deadline_pages %}<a class="cite" target="_blank" href="{{ d.url }}#page={{ p }}">[p.{{ p }}]</a>{% endfor %}</p>{% endif %}
+    {% if s.actions %}<h3>What you need to do</h3><ul>{% for a in s.actions %}<li>{{ a.text }} {% for p in a.pages %}<a class="cite" target="_blank" href="{{ d.url }}#page={{ p }}">[p.{{ p }}]</a>{% endfor %}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
+  {% if d.key_dates %}
+    <h3>Dates in this document</h3>
+    <ul>{% for k in d.key_dates %}<li>“{{ k.sentence }}” <a class="cite" target="_blank" href="{{ d.url }}#page={{ k.page }}">[p.{{ k.page }}]</a></li>{% endfor %}</ul>
+  {% endif %}
+  {% if rel.changes %}
+    <h3>This document changes</h3>
+    <ul>{% for r in rel.changes %}<li>{{ r.kind }} <a href="/app/circulars/{{ r.doc_id }}">{{ r.title }}</a> ({{ r.date }})</li>{% endfor %}</ul>
+  {% endif %}
+  <p><a class="btn" target="_blank" rel="noopener" href="{{ d.url }}">Open the original PDF ↗</a>{% if d.page_url %} <a class="btn ghost" target="_blank" rel="noopener" href="{{ d.page_url }}">SEBI page ↗</a>{% endif %}</p>
+</article>
+{% endblock %}

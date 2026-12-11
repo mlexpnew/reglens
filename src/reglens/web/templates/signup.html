@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Create your account · RegLens{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>Create your account</h1>
+  <p class="muted">Free plan, no card. Pick the licences you hold so alerts only bring you what applies.</p>
+  {% if error %}<p class="alert error">{{ error }}</p>{% endif %}
+  <form method="post" action="/signup" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Name <input name="name" value="{{ form.get('name', '') }}" maxlength="80" autocomplete="name"></label>
+    <label>Work email <input name="email" type="email" required value="{{ form.get('email', '') }}" autocomplete="email"></label>
+    <label>Password <input name="password" type="password" required minlength="10" autocomplete="new-password"><span class="hint">At least 10 characters.</span></label>
+    <fieldset><legend>I am registered with SEBI as</legend>
+      {% set chosen = form.getlist('audiences') if form.getlist is defined else ['RA'] %}
+      {% for code in SELECTABLE %}
+        <label class="check"><input type="checkbox" name="audiences" value="{{ code }}" {{ 'checked' if code in chosen }}> {{ AUDIENCE_NAMES[code] }}</label>
+      {% endfor %}
+    </fieldset>
+    <label class="check"><input type="checkbox" name="consent" required> I agree to the <a href="/privacy" target="_blank">privacy policy</a> and <a href="/terms" target="_blank">terms</a>, and understand RegLens is not legal advice.</label>
+    <button class="btn">Create account</button>
+  </form>
+  <p class="muted small">Already have an account? <a href="/login">Log in</a></p>
+</section>
+{% endblock %}

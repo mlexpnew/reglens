@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}RegLens: SEBI compliance answers you can cite{% endblock %}</title>
+<meta name="description" content="RegLens reads every SEBI circular for Research Analysts and Investment Advisers and answers your compliance questions with page-level citations.">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+<header class="top">
+  <div class="wrap row">
+    <a class="brand" href="{{ '/app' if user else '/' }}"><span class="mark">R</span>RegLens</a>
+    <nav>
+      {% if user %}
+        <a href="/app">Ask</a>
+        <a href="/app/circulars">Circulars</a>
+        <a href="/app/history">Audit log</a>
+        <a href="/app/settings">Settings</a>
+        <a href="/app/billing" class="pill">{{ 'Pro' if user.plan == 'pro' else 'Upgrade' }}</a>
+        <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link">Log out</button></form>
+      {% else %}
+        <a href="/#pricing">Pricing</a>
+        <a href="/login">Log in</a>
+        <a href="/signup" class="btn small">Start free</a>
+      {% endif %}
+    </nav>
+  </div>
+</header>
+<main class="wrap">{% block content %}{% endblock %}</main>
+<footer class="foot wrap">
+  <p>{{ DISCLAIMER }}</p>
+  <p><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="mailto:{{ contact_email }}">{{ contact_email }}</a> · © {{ company }}</p>
+</footer>
+</body>
+</html>

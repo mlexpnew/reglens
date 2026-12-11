@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Plan · RegLens{% endblock %}
+{% block content %}
+<h1>Your plan</h1>
+{% if paid %}<p class="alert ok">Payment received. Pro is active until {{ fmt_ts(user.plan_until) }}.</p>{% endif %}
+{% if need == 'export' %}<p class="alert warn">CSV export of the audit log is part of Pro.</p>{% endif %}
+<section class="card">
+  <p><b>{{ plan.label }}</b>{% if plan.code == 'pro' %} · active until {{ fmt_ts(user.plan_until) }}{% endif %} · {{ left }} of {{ plan.questions_per_month }} answers left this month</p>
+</section>
+<div class="grid2">
+{% for p in PLANS.values() %}
+  <div class="card plan {{ 'featured' if p.code == 'pro' }}">
+    <h3>{{ p.label }}</h3><div class="price">{{ price_label(p) }}</div>
+    <ul class="checks">{% for perk in p.perks %}<li>{{ perk }}</li>{% endfor %}</ul>
+    {% if p.code == 'pro' %}
+      {% if rzp %}
+        <button class="btn" id="pay">{{ 'Extend Pro by 30 days' if plan.code == 'pro' else 'Upgrade to Pro' }}</button>
+        {% if rzp.test_mode %}<p class="muted small">Test mode: no real money is charged.</p>{% endif %}
+      {% else %}
+        <p class="muted small">Online payment is not switched on yet. Email <a href="mailto:{{ contact_email }}">{{ contact_email }}</a> to upgrade.</p>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endfor %}
+</div>
+<form id="verify" method="post" action="/app/billing/verify" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input name="razorpay_order_id"><input name="razorpay_payment_id"><input name="razorpay_signature">
+</form>
+{% if rzp %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+document.getElementById('pay').onclick = async () => {
+  const body = new URLSearchParams({csrf_token: '{{ csrf_token }}'});
+  const r = await fetch('/app/billing/order', {method: 'POST', body});
+  if (!r.ok) { alert('Could not start payment. Try again.'); return; }
+  const o = await r.json();
+  new Razorpay({
+    key: o.key_id, amount: o.amount, currency: o.currency, order_id: o.order_id,
+    name: 'RegLens', description: 'Pro plan, 30 days', prefill: {email: o.email},
+    handler: (res) => {
+      const f = document.getElementById('verify');
+      for (const k of ['razorpay_order_id', 'razorpay_payment_id', 'razorpay_signature']) f.elements[k].value = res[k];
+      f.submit();
+    },
+  }).open();
+};
+</script>
+{% endif %}
+{% endblock %}

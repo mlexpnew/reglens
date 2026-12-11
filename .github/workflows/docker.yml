@@ -53,6 +53,8 @@ jobs:
           ask "What is the Credit Risk-o-Meter and which securities does it apply to?" | tee in.json
           python3 -c "import json;d=json.load(open('in.json'));assert not d['refused'] and d['sources'],d"
           curl -sf localhost:8000/metrics | grep reglens_answers_total
+          curl -sf localhost:8000/ | grep -q "Your compliance team, in software" && echo "web: landing page OK"
+          curl -sf localhost:8000/static/htmx.min.js > /dev/null && echo "web: static assets OK"
       - name: Logs
         if: always()
         run: docker logs reglens | tail -50

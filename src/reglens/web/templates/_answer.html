@@ -1,0 +1,29 @@
+{% if error %}
+  <div class="alert {{ 'warn' if limit else 'error' }}">{{ error }}{% if limit %} <a href="/app/billing">Upgrade to Pro</a> for {{ PLANS.pro.questions_per_month }} a month.{% endif %}</div>
+{% else %}
+<article class="answer">
+  <div class="row between">
+    {% if a.refused %}<span class="badge warn">Insufficient evidence</span>
+    {% elif a.verified %}<span class="badge ok">Verified against cited pages</span>
+    {% else %}<span class="badge">Answered</span>{% endif %}
+    <span class="muted small">{{ a.latency_s }}s · {{ left }} answers left</span>
+  </div>
+  {% if a.refused %}
+    <p>{{ a.answer }}</p>
+    <p class="muted small">RegLens only answers from indexed SEBI documents and refuses rather than guess. {{ a.reason }}</p>
+  {% else %}
+    {% for c in a.claims %}<p>{{ c.text }} {% for s in c.sources %}<a class="cite" href="#src-{{ s }}">[{{ s }}]</a>{% endfor %}</p>{% endfor %}
+    {% if a.reason %}<p class="muted small">{{ a.reason }}</p>{% endif %}
+    <h4>Sources</h4>
+    <ol class="sources">
+    {% for s in a.sources %}
+      <li id="src-{{ s.label }}"><b>{{ s.label }}</b> <a href="{{ s.page_url or s.url }}" target="_blank" rel="noopener">{{ s.citation }} ↗</a>
+        {% if s.doc_id %}· <a href="/app/circulars/{{ s.doc_id }}">details</a>{% endif %}
+        {% for w in s.warnings %}<div class="alert warn small">⚠ {{ w }}. Check the newer circular before acting.</div>{% endfor %}
+      </li>
+    {% endfor %}
+    </ol>
+  {% endif %}
+  <p class="muted small">Index current to {{ a.as_of.latest_document or 'n/a' }}{% if a.as_of.last_refresh %}, checked {{ a.as_of.last_refresh }}{% endif %}. {{ a.disclaimer }} Saved to your <a href="/app/history">audit log</a>.</p>
+</article>
+{% endif %}

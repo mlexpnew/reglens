@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Audit log · RegLens{% endblock %}
+{% block content %}
+<div class="row between">
+  <h1>Audit log</h1>
+  {% if plan.code == 'pro' %}<a class="btn ghost" href="/app/history.csv">Export CSV</a>{% else %}<a class="btn ghost" href="/app/billing?need=export">Export CSV (Pro)</a>{% endif %}
+</div>
+<p class="muted">Every answer you received, with its sources and how current the index was at the time. Keep it for your annual compliance audit.</p>
+{% if not rows %}<p class="muted">No questions yet. <a href="/app">Ask your first one.</a></p>{% else %}
+<table class="table">
+  <thead><tr><th>When</th><th>Question</th><th>Result</th><th>Index as of</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td>{{ fmt_ts(r.asked_at) }}</td><td><a href="/app/history/{{ r.id }}">{{ r.question }}</a></td>
+      <td>{% if r.refused %}<span class="badge warn">Refused</span>{% elif r.verified %}<span class="badge ok">Verified</span>{% else %}<span class="badge">Answered</span>{% endif %}</td>
+      <td>{{ r.as_of }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>{% endif %}
+{% endblock %}
