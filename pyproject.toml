@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reglens"
-version = "0.1.0"
+version = "1.0.0"
 description = "Compliance research agent over SEBI circulars: cited answers, eval-gated releases."
 requires-python = ">=3.11"
 dependencies = [

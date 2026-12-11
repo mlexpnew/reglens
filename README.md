@@ -4,7 +4,18 @@
 
 **Ask a question about SEBI regulations. Get a cited answer, checked by a compliance agent, with eval scores on every release.**
 
-> Status: Day 5 of 7. Agent loop, evaluation harness and production API (auth, rate limit, PII-masked logs, `/metrics`, Docker) are live. Full scored eval results land next.
+> Status: **v1.0, complete.** Multi-agent RAG, deterministic eval on 36 labeled questions, and a production API in Docker, all verified in CI.
+
+### Results at a glance ([full eval run](https://github.com/mlexpnew/reglens/actions/runs/48742330199))
+| | Score |
+|---|---|
+| Citation precision / recall | **100% / 100%** |
+| Refusal accuracy on unanswerable + off-topic questions | **100%** (0 hallucinated answers) |
+| Claims with a number not found in the cited page | **0%** |
+| Fully correct answers (answerable questions) | **87%** with Checker, 90% without |
+| Correct circular ranked first by retrieval | 95% (100% in top 4) |
+| Latency p50 / p95 | 5.5 s / 15.3 s |
+
 
 ## Demo
 
@@ -32,7 +43,7 @@ question -> Planner -> Retriever (ChromaDB) -> Analyst -> Compliance Checker -> 
 ```
 Served by FastAPI with API key auth, rate limiting, PII-masked JSON logs and `/metrics`.
 
-## Ingestion (done)
+## Ingestion
 | Step | Design choice |
 |---|---|
 | Sources | `data/sources.csv` manifest of 12 real SEBI circulars; every chunk carries title, date, URL |
@@ -50,7 +61,7 @@ Retrieval smoke test: *"What is the Credit Risk-o-Meter for debt securities?"* r
 
 Re-run anytime: **Actions > Ingest > Run workflow**.
 
-## Retrieval + agents (Day 2, done)
+## Retrieval and agents
 ```
 question -> retrieve (bge-small, top 12) -> rerank (bge-reranker, top 4) -> relevance gate
                                                                           |-- below 0.10 -> refuse
@@ -76,7 +87,7 @@ question -> retrieve (bge-small, top 12) -> rerank (bge-reranker, top 4) -> rele
 All 3 in-scope answers cited the correct circular; the off-topic question was refused without calling the LLM.
 Ask your own question: **Actions > Ask > Run workflow**.
 
-## Planner + Compliance Checker (Day 3, done)
+## Planner and Compliance Checker
 ```
 retrieve -> gate --(nothing relevant)--> refuse                         (0 LLM calls)
               \-> plan --(sub-queries)--> expand -> analyze -> check --(verified)--> answer
@@ -91,7 +102,7 @@ retrieve -> gate --(nothing relevant)--> refuse                         (0 LLM c
 | Checker, layer 2 | LLM reviewer judges each claim against only the sources it cites |
 | Fail closed | Missing verdict or unreadable reviewer output counts as unsupported |
 | Revise loop | Rejected claims go back to the Analyst once with reasons; still unsupported claims are removed; nothing verified means refusal |
-| Ablation | `REGLENS_USE_PLANNER` / `REGLENS_USE_CHECKER` switch agents off, so Day 4 can measure what each adds |
+| Ablation | `REGLENS_USE_PLANNER` / `REGLENS_USE_CHECKER` switch agents off, so evaluation can measure what each adds |
 
 ### Verified demo ([Ask #7](https://github.com/mlexpnew/reglens/actions/runs/40467064514))
 | Question | Result | Sub-queries | Sources cited | Latency |
@@ -102,19 +113,19 @@ retrieve -> gate --(nothing relevant)--> refuse                         (0 LLM c
 | What is the Credit Risk-o-Meter, **and** what are the position limits for broad commodities? | Verified, both parts answered | 2 | Credit Risk-o-Meter **and** Position limits circulars | 22.0 s |
 | Who won the 2011 Cricket World Cup? (off-topic) | **Refused**, 0 LLM calls | 0 | none | 6.7 s |
 
-Trade-off measured: the Checker adds an LLM call, so verified answers take roughly 2x longer than Day 2 (12 to 23 s vs 6 to 12 s). Day 4 evaluation quantifies whether the accuracy gain is worth it.
+Trade-off measured: the Checker adds an LLM call, so verified answers take roughly 2x longer than without it (12 to 23 s vs 6 to 12 s). The evaluation below measures whether the accuracy gain is worth it.
 
-## Evaluation (Day 4)
+## Evaluation
 
 `python -m reglens.eval` scores RegLens on 36 labeled questions (27 single, 3 multi part, 4 unanswerable, 2 off topic). Scoring is deterministic: fact matching against expected values, cited circulars against gold circulars, numbers checked against cited pages. No LLM judge, so scores are reproducible and free to compute.
 
-### Retrieval (no LLM, [Eval #3](https://github.com/mlexpnew/reglens/actions/runs/41051413247))
+### Retrieval (no LLM, [final run](https://github.com/mlexpnew/reglens/actions/runs/48742330199))
 | Metric | Score |
 |---|---|
 | Correct circular ranked first (recall@1) | 95% |
 | Correct circular in top 4 (recall@4) | 100% |
 | Answerable questions passing the relevance gate | 97% |
-| Off topic / unanswerable blocked by the gate alone | 67% |
+| Off topic / unanswerable blocked by the gate alone | 50% |
 
 The gate is a cheap first filter, not the last line: the Analyst and Checker refused 100% of the negatives that slipped past it.
 
@@ -128,9 +139,27 @@ Eval #3 hit Gemini's **free tier daily quota** after 9 questions; 27 of 36 rows 
 | Checkpoint + resume | Every row is saved as it finishes; `--resume` (or the workflow's *resume* box) runs only what is missing |
 | Coverage gate | The report shows `completed / total` per config, and the run **fails** below 90% coverage, so partial runs can never pass as results |
 
-Full scored results replace this section after the next complete run.
+### Final scored run ([Eval, 11 Dec 2026](https://github.com/mlexpnew/reglens/actions/runs/48742330199))
+36/36 questions completed per config, 0 errors, 0 quota skips. LLM: `gemini-2.5-flash`. Full per-question table: [docs/eval/report-2026-12-11.md](docs/eval/report-2026-12-11.md).
 
-## Production API (Day 5, done)
+| Metric | full (Planner + Checker) | no_checker |
+|---|---|---|
+| Fully correct answers (answerable) | 87% | 90% |
+| Fact recall | 87% | 90% |
+| Citation precision | 100% | 100% |
+| Citation recall | 100% | 100% |
+| Refusal accuracy (unanswerable + off-topic) | 100% | 100% |
+| Claims with ungrounded numbers | 0% | 0% |
+| Latency p50 / p95 (s) | 5.5 / 15.3 | 5.0 / 12.4 |
+| LLM calls per question | 2.7 | 1.8 |
+| Approx. tokens per question | 1,716 | 1,071 |
+
+**What the ablation says (reported as measured, not as hoped):**
+- **The system never answered wrongly.** In both configs every miss was a *refusal*, never a wrong or uncited answer. For compliance, that is the failure mode you want.
+- **The Checker did not raise accuracy on this set.** The code-level citation check in the Analyst already kept ungrounded claims at 0%, so the Checker found nothing to fix and cost +0.9 LLM calls, +60% tokens and one extra over-cautious refusal (`angel-2`). It stays on by default as defence in depth for weaker models and harder questions, and can be switched off with `REGLENS_USE_CHECKER=0` where cost matters more.
+- **Main failure mode: effective dates.** 3 of the 4 misses ask *when* a circular takes effect (`epi-2`, `ra-3`, `cas-2`). That sentence sits in the closing paragraph of a circular, next to boilerplate, and ranks low. Next fix: tag "comes into force / effective from" passages at ingest and add a date sub-query in the Planner, then re-measure.
+
+## Production API
 ```
 client --X-API-Key--> FastAPI /v1/ask --> auth --> rate limit --> concurrency slot --> agent graph
                          |                                                              |
@@ -193,5 +222,9 @@ tests/                unit + end-to-end tests with fakes (no network, no API key
 data/sources.csv      source manifest
 ```
 
-## Limitations
-Scanned PDFs without a text layer are skipped (OCR planned). Not legal advice.
+## Limitations and next steps
+- Effective-date questions are the weakest category (see evaluation); date-aware retrieval is the next fix.
+- 12 circulars indexed; scaling to the full SEBI archive needs scheduled ingestion and metadata filters (by date, by intermediary).
+- Rate limiting is per process; multiple replicas need a shared store such as Redis.
+- Scanned PDFs without a text layer are skipped (OCR planned).
+- Not legal advice.
