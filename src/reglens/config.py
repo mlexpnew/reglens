@@ -27,10 +27,10 @@ class Settings:
 
     llm_model: str = os.getenv("REGLENS_LLM_MODEL", "gemini-2.5-flash")
     # Provider chain, tried in order; providers without an API key are skipped.
-    # e.g. "groq:llama-3.3-70b-versatile,gemini:gemini-2.5-flash" or "ollama:qwen2.5:7b-instruct"
+    # e.g. "groq:openai/gpt-oss-120b,gemini:gemini-2.5-flash" or "ollama:qwen2.5:7b-instruct"
     llm_chain: str = os.getenv(
         "REGLENS_LLM",
-        f"groq:llama-3.3-70b-versatile,gemini:{os.getenv('REGLENS_LLM_MODEL', 'gemini-2.5-flash')}",
+        f"groq:openai/gpt-oss-120b,gemini:{os.getenv('REGLENS_LLM_MODEL', 'gemini-2.5-flash')}",
     )
 
     # Agents: switchable so evaluation can measure what each one adds (ablation)

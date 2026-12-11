@@ -20,7 +20,7 @@ on:
       llm:
         description: "Provider chain, tried in order (keys come from repo secrets)"
         required: false
-        default: "groq:llama-3.3-70b-versatile,gemini:gemini-2.5-flash"
+        default: "groq:openai/gpt-oss-120b,gemini:gemini-2.5-flash"
       resume:
         description: "Continue the last run: keep scored questions, run only the rest"
         type: boolean

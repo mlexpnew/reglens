@@ -1,6 +1,6 @@
 """LLM behind a one-method protocol: swap providers or use a fake in tests.
 
-Providers are chained: `REGLENS_LLM="groq:llama-3.3-70b-versatile,gemini:gemini-2.5-flash"`
+Providers are chained: `REGLENS_LLM="groq:openai/gpt-oss-120b,gemini:gemini-2.5-flash"`
 tries Groq first and moves to Gemini for good once Groq's daily quota is spent. A spent
 daily quota is detected and never retried, because waiting seconds cannot refill it.
 """
@@ -20,6 +20,9 @@ T = TypeVar("T")
 # 429 = rate limited, 5xx = provider overloaded or down: worth retrying.
 # 4xx like 400/401/403 are our fault (bad request, bad key): retrying wastes time.
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+# Not worth retrying, but a reason to try the next provider: bad or revoked key (401/403),
+# model retired or not enabled for this key (404). Providers retire models without warning.
+UNUSABLE_STATUS = {401, 403, 404}
 
 
 class LLM(Protocol):
@@ -111,7 +114,7 @@ class GeminiLLM:
 # OpenAI-compatible chat endpoints: one client covers hosted and local models.
 PRESETS: dict[str, tuple[str, str | None, str]] = {
     # name: (base_url, api key env var or None for local, default model)
-    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "llama-3.3-70b-versatile"),
+    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "openai/gpt-oss-120b"),
     "openrouter": (
         "https://openrouter.ai/api/v1",
         "OPENROUTER_API_KEY",
@@ -177,7 +180,7 @@ class OpenAICompatLLM:
 
 
 class FallbackLLM:
-    """Try providers in order; once one runs out of daily quota, move on for good."""
+    """Try providers in order; once one is out of quota or unusable, move on for good."""
 
     def __init__(self, llms: list, log_fn: Callable[[str], None] = log.warning) -> None:
         if not llms:
@@ -200,9 +203,12 @@ class FallbackLLM:
                 return self._llms[self._i].complete_json(prompt)
             except Exception as exc:
                 spent = is_daily_quota(exc) or _status(exc) in RETRYABLE_STATUS
-                if not spent:
+                unusable = _status(exc) in UNUSABLE_STATUS
+                if not (spent or unusable):
                     raise
                 if self._i + 1 >= len(self._llms):
+                    if unusable:
+                        raise
                     raise QuotaExhausted(f"all providers exhausted, last: {exc}"[:300]) from exc
                 self._log(f"{self.active} unavailable ({_status(exc)}), switching provider")
                 self._i += 1
