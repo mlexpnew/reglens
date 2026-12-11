@@ -18,12 +18,18 @@ dependencies = [
 hf = ["sentence-transformers>=3.0"]
 # Agent orchestration + LLM
 agents = ["langgraph>=0.2", "google-genai>=1.0"]
+# HTTP service: FastAPI + Prometheus metrics
+api = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "prometheus-client>=0.20"]
 # Tests use fakes for models and LLM, so CI stays fast and needs no API key
-dev = ["pytest>=8.0", "ruff>=0.5", "reportlab>=4.0", "langgraph>=0.2"]
+dev = [
+  "pytest>=8.0", "ruff>=0.5", "reportlab>=4.0", "langgraph>=0.2",
+  "fastapi>=0.110", "httpx>=0.27", "prometheus-client>=0.20",
+]
 
 [project.scripts]
 reglens-ingest = "reglens.ingest.cli:main"
 reglens-ask = "reglens.ask:main"
+reglens-api = "reglens.api:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
