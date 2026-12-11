@@ -126,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         settings.chunk_chars,
         settings.chunk_overlap,
         discover=not args.no_discover,
+        seed_manifest=settings.seed_manifest,
     )
     out = res.to_dict()
     if args.alerts and res.ingested:

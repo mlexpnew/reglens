@@ -113,7 +113,13 @@ def _default_refresh(db: Database) -> dict:
 
     store = ChromaStore(settings.chroma_dir, settings.collection, settings.embed_model)
     res = refresh(
-        db, store, settings.manifest, settings.raw_dir, settings.chunk_chars, settings.chunk_overlap
+        db,
+        store,
+        settings.manifest,
+        settings.raw_dir,
+        settings.chunk_chars,
+        settings.chunk_overlap,
+        seed_manifest=settings.seed_manifest,
     )
     out = res.to_dict()
     if res.ingested:
