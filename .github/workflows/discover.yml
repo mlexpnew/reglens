@@ -1,0 +1,74 @@
+name: Discover
+
+# Daily: read SEBI's RSS feed, add new circulars, master circulars and regulations to
+# data/sources.csv and commit them. Manual runs can backfill from a listing or page URL.
+on:
+  schedule:
+    - cron: "47 2 * * *" # 08:17 IST, after SEBI's morning uploads
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: "Space-separated sebi.gov.in document page URLs to add"
+        required: false
+        default: ""
+      listing:
+        description: "A sebi.gov.in listing page URL to backfill from"
+        required: false
+        default: ""
+      match:
+        description: "Regex on listing titles, e.g. research analyst|investment adviser"
+        required: false
+        default: ""
+      dry_run:
+        description: "Only print what would be added"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: discover
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e .
+      - name: Discover
+        env:
+          PAGES: ${{ inputs.pages }}
+          LISTING: ${{ inputs.listing }}
+          MATCH: ${{ inputs.match }}
+          DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          args=""
+          for p in $PAGES; do args="$args --page $p"; done
+          [ -n "$LISTING" ] && args="$args --listing $LISTING"
+          [ -n "$MATCH" ] && args="$args --match"
+          if [ -n "$MATCH" ]; then
+            python -m reglens.ingest.discover $args "$MATCH" $DRY > new.json
+          else
+            python -m reglens.ingest.discover $args $DRY > new.json
+          fi
+          n=$(python -c "import json;print(len(json.load(open('new.json'))))")
+          echo "NEW=$n" >> "$GITHUB_ENV"
+          {
+            echo "### Discovered $n new document(s)"
+            python -c "import json;[print(f\"- {d['date']} [{d['kind']}] {d['title']}\") for d in json.load(open('new.json'))]"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit manifest
+        if: env.NEW != '0' && !inputs.dry_run
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/sources.csv
+          git commit -m "Add $NEW new SEBI document(s) from discovery"
+          git push

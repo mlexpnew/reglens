@@ -30,6 +30,8 @@ dev = [
 reglens-ingest = "reglens.ingest.cli:main"
 reglens-ask = "reglens.ask:main"
 reglens-api = "reglens.api:main"
+reglens-refresh = "reglens.refresh:main"
+reglens-discover = "reglens.ingest.discover:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
