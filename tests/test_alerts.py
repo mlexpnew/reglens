@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from conftest import make_pdf
 
 from reglens.alerts import (
@@ -10,6 +11,12 @@ from reglens.alerts import (
     unsubscribe_token,
 )
 from reglens.db import Database
+
+
+@pytest.fixture(autouse=True)
+def _no_age_limit(monkeypatch):
+    monkeypatch.setenv("REGLENS_ALERT_MAX_AGE_DAYS", "100000")  # fixtures use fixed dates
+
 
 PAGES = [
     "To, All registered Research Analysts\nSubject: Call records\n1. RAs need not record calls "
@@ -138,3 +145,13 @@ def test_unsubscribe_link_is_signed():
     )
     assert f"/unsubscribe/7/{unsubscribe_token(7, 'k')}" in text
     assert unsubscribe_token(7, "k") != unsubscribe_token(7, "other")
+
+
+def test_old_documents_from_a_backfill_are_never_emailed(tmp_path, monkeypatch):
+    db, raw = _db_with_doc_and_users(tmp_path)
+    monkeypatch.setenv("REGLENS_ALERT_MAX_AGE_DAYS", "30")
+    llm = FakeLLM({"summary": "", "actions": [], "deadline": "", "deadline_pages": []})
+    mailer = LogMailer()
+    out = process_new_documents(db, ["ra-calls", "mf-thing"], raw, llm, mailer, "https://a", "k")
+    assert out == {"summarized": 0, "emails_sent": 0, "documents": 0}
+    assert mailer.sent == [] and llm.prompts == []  # no LLM cost either

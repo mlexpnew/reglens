@@ -31,7 +31,8 @@ RUN chmod +x /entrypoint.sh \
     && useradd --create-home --uid 10001 reglens \
     && mkdir -p /data && chown -R reglens /data /app
 
-USER reglens
+# starts as root only to fix the data disk's owner, then drops to `reglens`
+# (see docker/entrypoint.sh)
 VOLUME ["/data"]
 EXPOSE 8000
 

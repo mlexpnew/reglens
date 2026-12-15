@@ -55,6 +55,28 @@ jobs:
           curl -sf localhost:8000/metrics | grep reglens_answers_total
           curl -sf localhost:8000/ | grep -q "Your compliance team, in software" && echo "web: landing page OK"
           curl -sf localhost:8000/static/htmx.min.js > /dev/null && echo "web: static assets OK"
+      - name: Render-style start (root-owned disk, index built in the background)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          sudo mkdir -p /tmp/rdata && sudo chown root:root /tmp/rdata && sudo chmod 755 /tmp/rdata
+          docker run -d --name render -p 8001:8000 -v /tmp/rdata:/data \
+            -e REGLENS_FIRST_REFRESH=background -e REGLENS_REFRESH_HOURS=6 \
+            -e REGLENS_SECRET_KEY=ci -e GROQ_API_KEY -e GEMINI_API_KEY reglens:ci
+          for i in $(seq 1 24); do curl -sf localhost:8001/healthz && break || sleep 5; done
+          curl -sf localhost:8001/healthz > /dev/null && echo "render: up before the index exists"
+          curl -s localhost:8001/ | grep -q "Your compliance team" && echo "render: web app served"
+          if [ -z "$GROQ_API_KEY$GEMINI_API_KEY" ]; then echo "no LLM key: skip readiness"; exit 0; fi
+          for i in $(seq 1 90); do
+            curl -sf localhost:8001/readyz > /dev/null && { echo "render: ready after ~$((i*10))s"; break; }
+            sleep 10
+          done
+          curl -sf localhost:8001/readyz
+          sudo test -f /tmp/rdata/app/reglens.db && echo "render: database written to the root-owned disk"
       - name: Logs
         if: always()
-        run: docker logs reglens | tail -50
+        run: |
+          docker logs reglens | tail -40
+          echo "----- render-style container -----"
+          docker logs render 2>&1 | tail -40 || true

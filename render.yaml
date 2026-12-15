@@ -1,0 +1,53 @@
+# Render Blueprint: Dashboard > New > Blueprint > pick this repo.
+# One web service (1 CPU, 2 GB RAM) in Singapore with a persistent disk for the
+# index, database and PDFs. Secrets marked `sync: false` are asked for on creation.
+services:
+  - type: web
+    name: reglens
+    runtime: docker
+    plan: standard
+    region: singapore
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /healthz
+    disk:
+      name: reglens-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: REGLENS_SECRET_KEY
+        generateValue: true
+      - key: REGLENS_FIRST_REFRESH
+        value: background
+      - key: REGLENS_REFRESH_HOURS
+        value: "6"
+      - key: REGLENS_COOKIE_SECURE
+        value: "1"
+      - key: REGLENS_LLM
+        value: groq:openai/gpt-oss-120b,gemini:gemini-2.5-flash
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.resend.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        value: resend
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        value: RegLens <onboarding@resend.dev>
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: REGLENS_CONTACT_EMAIL
+        sync: false
+      - key: REGLENS_API_KEYS
+        sync: false

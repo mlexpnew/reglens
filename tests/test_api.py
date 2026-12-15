@@ -171,3 +171,50 @@ def test_api_keys_and_rate_limiter_units():
     assert rl.acquire("other") == 0  # buckets are per caller
     t[0] += 1.0
     assert rl.acquire("k") == 0
+
+
+def test_graph_is_retried_until_the_index_exists():
+    calls = {"n": 0}
+    g = FakeGraph(verified_answer())
+
+    def factory():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("index is empty")
+        return g
+
+    app = create_app(factory, api_keys=[KEY])
+    with TestClient(app) as c:
+        svc = app.state.service
+        assert c.get("/readyz").status_code == 503 and calls["n"] == 1
+        r = c.post("/v1/ask", json={"question": "What is the Credit Risk-o-Meter?"}, headers=H)
+        assert r.status_code == 503 and "still being built" in r.text  # retry not due yet
+        svc.retry_s = 0
+        assert c.get("/readyz").status_code == 200 and calls["n"] == 2
+        r = c.post("/v1/ask", json={"question": "What is the Credit Risk-o-Meter?"}, headers=H)
+        assert r.status_code == 200 and calls["n"] == 2  # built once, reused
+
+
+def test_first_refresh_runs_again_immediately_then_waits():
+    import threading
+    import time
+
+    runs = []
+    done = threading.Event()
+
+    def fake_refresh(db):
+        runs.append(time.monotonic())
+        if len(runs) == 2:
+            done.set()
+        return {"again": True} if len(runs) == 1 else {"ingested": []}
+
+    app = create_app(
+        lambda: FakeGraph(verified_answer()),
+        api_keys=[KEY],
+        refresh_fn=fake_refresh,
+        refresh_hours=1,
+    )
+    with TestClient(app):
+        assert done.wait(5)  # second run did not wait an hour
+        time.sleep(0.2)
+    assert len(runs) == 2

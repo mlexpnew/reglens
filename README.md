@@ -219,6 +219,16 @@ open http://localhost:8000    # web app; JSON API at /v1/ask, docs at /docs
 ```
 Interactive docs at `localhost:8000/docs`. The **Docker** workflow builds the image on every change and smoke-tests it end to end: 401 without a key, an off-topic refusal, a cited in-scope answer, and the metrics endpoint.
 
+## Deploy on Render
+`render.yaml` describes the whole service: Docker, Standard plan (1 CPU, 2 GB RAM), Singapore region, a 5 GB persistent disk at `/data`, health check on `/healthz`, and a generated session secret.
+
+1. Render Dashboard > **New** > **Blueprint**, connect GitHub and pick `mlexpnew/reglens`.
+2. Fill in the secrets it asks for: `GROQ_API_KEY` (or `GEMINI_API_KEY`), `SMTP_PASSWORD`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `REGLENS_CONTACT_EMAIL`. Leave the others empty for now.
+3. **Apply**. The site is up as soon as the build finishes; the seed circulars are indexed in the background within minutes, then the full SEBI discovery runs. Until the first documents are in, questions return "the SEBI index is still being built".
+4. After the first deploy, add the Razorpay webhook `https://<your-app>.onrender.com/webhooks/razorpay` (events `payment.captured`, `order.paid`) and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
+
+The Docker workflow runs the same start-up as Render (root-owned disk, background first index) on every change.
+
 ## Run locally
 ```bash
 python -m venv .venv && source .venv/bin/activate
