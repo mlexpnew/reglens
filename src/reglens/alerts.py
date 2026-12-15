@@ -228,14 +228,22 @@ def process_new_documents(
 
             llm = build_llm(settings.llm_chain)
     mailer = mailer or SMTPMailer.from_env() or LogMailer()
-    base_url = (base_url or os.getenv("REGLENS_BASE_URL", "http://localhost:8000")).rstrip("/")
+    base_url = (
+        base_url
+        or os.getenv("REGLENS_BASE_URL")
+        or os.getenv("RENDER_EXTERNAL_URL")  # set by Render for every web service
+        or "http://localhost:8000"
+    ).rstrip("/")
     secret = secret or os.getenv("REGLENS_SECRET_KEY", "dev-secret-change-me")
 
+    # a backfill of old documents must never become a flood of "new circular" emails
+    max_age = int(os.getenv("REGLENS_ALERT_MAX_AGE_DAYS", "30"))
+    cutoff = time.strftime("%Y-%m-%d", time.gmtime(time.time() - max_age * 86400))
     summarized = 0
     docs = []
     for doc_id in doc_ids:
         d = db.document(doc_id)
-        if not d:
+        if not d or d["date"] < cutoff:
             continue
         if d["summary"] is None:
             try:

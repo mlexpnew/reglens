@@ -112,6 +112,7 @@ def _default_refresh(db: Database) -> dict:
     from ..refresh import refresh
 
     store = ChromaStore(settings.chroma_dir, settings.collection, settings.embed_model)
+    first = db.one("SELECT COUNT(*) AS n FROM documents")["n"] == 0
     res = refresh(
         db,
         store,
@@ -119,10 +120,13 @@ def _default_refresh(db: Database) -> dict:
         settings.raw_dir,
         settings.chunk_chars,
         settings.chunk_overlap,
+        discover=not first,  # first run: seed documents only, so answers work in minutes
         seed_manifest=settings.seed_manifest,
     )
     out = res.to_dict()
-    if res.ingested:
+    if first:
+        out["again"] = True  # run discovery straight after, not in REGLENS_REFRESH_HOURS
+    elif res.ingested:
         out["alerts"] = process_new_documents(db, res.ingested)
     return out
 
@@ -153,10 +157,37 @@ class Service:
         self.refreshes = Counter(
             "reglens_refresh_total", "Index refresh runs", ["result"], registry=registry
         )
+        self.factory: Callable[[], object] | None = None
+        self.retry_s = 60.0
+        self._last_try = -1e9
+        self._build_lock = threading.Lock()
+
+    def ensure_graph(self) -> bool:
+        """Build the agent graph, retrying at most every `retry_s` while it is missing.
+
+        On a fresh deploy the index is built in the background, so the first build
+        fails ("index is empty"); a later request picks the graph up without a restart.
+        """
+        if self.graph is not None:
+            return True
+        if self.factory is None or time.monotonic() - self._last_try < self.retry_s:
+            return False
+        with self._build_lock:
+            if self.graph is not None:
+                return True
+            self._last_try = time.monotonic()
+            try:
+                self.graph = self.factory()
+                self.error = None
+                log.info("agent graph ready")
+            except Exception as exc:  # stay up so /readyz can report why
+                self.error = str(exc)
+                log.error("agent graph not ready", extra={"error": str(exc)})
+        return self.graph is not None
 
     def ask(self, question: str, request_id: str, caller: str, user_id: int | None = None) -> dict:
-        if self.graph is None:
-            raise ServiceError(503, "service not ready", 30)
+        if not self.ensure_graph():
+            raise ServiceError(503, "service not ready: the SEBI index is still being built", 30)
         if not self._slots.acquire(timeout=30):
             self.rejected.labels("busy").inc()
             raise ServiceError(503, "busy, try again", 10)
@@ -261,6 +292,11 @@ def create_app(
             try:
                 res = fn(db)
                 svc.refreshes.labels("ok").inc()
+                if svc.graph is None:
+                    svc._last_try = -1e9  # index may exist now: try the graph at once
+                    svc.ensure_graph()
+                if isinstance(res, dict) and res.get("again"):
+                    continue
                 log.info("refresh", extra={"result": str(res)[:500]})
             except Exception as exc:
                 svc.refreshes.labels("error").inc()
@@ -271,12 +307,8 @@ def create_app(
     async def lifespan(app: FastAPI):
         if not len(keys):
             log.warning("REGLENS_API_KEYS is empty: every /v1/ask call will be rejected")
-        try:
-            svc.graph = graph_factory()
-            log.info("agent graph ready")
-        except Exception as exc:  # stay up so /readyz can report why
-            svc.error = str(exc)
-            log.error("agent graph failed to build", extra={"error": str(exc)})
+        svc.factory = graph_factory
+        svc.ensure_graph()
         if refresh_hours > 0:
             threading.Thread(target=refresh_loop, name="refresh", daemon=True).start()
         yield
@@ -310,7 +342,7 @@ def create_app(
 
     @app.get("/readyz")
     def readyz():
-        if svc.graph is None:
+        if not svc.ensure_graph():
             return JSONResponse(
                 {"status": "not_ready", "error": svc.error or "starting"}, status_code=503
             )
