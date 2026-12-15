@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Ask · RegLens{% endblock %}
+{% block content %}
+{% if welcome %}<p class="alert ok">Welcome to RegLens. Ask your first question below; alerts for {% for a in user.audiences.split(',') %}{{ AUDIENCE_NAMES.get(a, a) }}{{ ', ' if not loop.last }}{% endfor %} are on.</p>{% endif %}
+<section class="askbox card">
+  <form method="post" action="/app/ask" hx-post="/app/ask" hx-target="#answer" hx-swap="innerHTML" hx-indicator="#thinking" hx-disabled-elt="button">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="q" class="big">Ask about SEBI rules</label>
+    <textarea id="q" name="question" rows="3" maxlength="500" required placeholder="e.g. What records must a research analyst keep of calls with clients?">{{ question or "" }}</textarea>
+    <div class="row between">
+      <span class="muted small">{{ left }} of {{ plan.questions_per_month }} answers left this month · Index current to {{ as_of.latest_document or 'n/a' }}</span>
+      <button class="btn">Get cited answer</button>
+    </div>
+    <div class="examples">{% for e in examples %}<button type="button" class="chip" onclick="document.getElementById('q').value=this.textContent">{{ e }}</button>{% endfor %}</div>
+  </form>
+  <p id="thinking" class="htmx-indicator muted">Reading circulars, drafting and checking each claim against its page. This takes 5 to 20 seconds…</p>
+  <div id="answer">{% if a or error %}{% include "_answer.html" %}{% endif %}</div>
+</section>
+
+<section>
+  <div class="row between"><h2>Latest circulars for you</h2><a href="/app/circulars">All circulars →</a></div>
+  {% include "_doc_list.html" %}
+</section>
+{% endblock %}

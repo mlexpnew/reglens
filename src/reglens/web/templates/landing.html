@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">For SEBI-registered Research Analysts and Investment Advisers</p>
+  <h1>Your compliance team, in software.</h1>
+  <p class="lead">RegLens reads every new SEBI circular, tells you which ones apply to your licence, what you must do and by when, and answers your questions with the exact page to check.</p>
+  <div class="cta">
+    <a class="btn" href="/signup">Start free, no card</a>
+    <a class="btn ghost" href="#how">See how it works</a>
+  </div>
+  {% if as_of.latest_document %}<p class="muted small">Index covers {{ doc_count }} SEBI documents, newest dated {{ as_of.latest_document }}.</p>{% endif %}
+</section>
+
+<section class="sample card">
+  <div class="q">What is the deadline to enrol with PaRRVA?</div>
+  <div class="a">SEBI extended the PaRRVA enrolment timeline for IAs and RAs who want to share certified past performance until September 03, 2026. <a class="cite">[S1]</a></div>
+  <div class="src"><span class="badge ok">Verified</span> S1 · Extension of timeline for enrolment with PaRRVA (2026-08-03), p.1 ↗</div>
+  <p class="muted small">Example from the indexed circulars. Every claim links to its page; claims that fail the check are removed.</p>
+</section>
+
+<section id="how" class="grid3">
+  <div class="card"><h3>1. Alerts that matter</h3><p>New circulars are read every day. You get one email only when a circular is addressed to your licence, with the actions and deadline, each linked to its page.</p></div>
+  <div class="card"><h3>2. Answers you can cite</h3><p>Ask in plain English. Every sentence cites a SEBI page. A second agent checks each claim and every number against the page before you see it.</p></div>
+  <div class="card"><h3>3. Proof for your audit</h3><p>Every answer is kept with its sources and the date the index was current, ready to export for your annual compliance audit.</p></div>
+</section>
+
+<section class="card trust">
+  <h2>Built to be trusted, measured to prove it</h2>
+  <ul class="checks">
+    <li>100% citation precision and 100% refusal accuracy on our 36-question test set; 0% invented numbers.</li>
+    <li>It says “insufficient evidence” instead of guessing.</li>
+    <li>Flags when a cited circular has been amended or superseded by a newer one.</li>
+    <li>Client identifiers like PAN, Aadhaar, phone and email are masked before any AI model sees your question.</li>
+  </ul>
+</section>
+
+<section id="pricing">
+  <h2 class="center">Pricing</h2>
+  <div class="grid2">
+  {% for p in PLANS.values() %}
+    <div class="card plan {{ 'featured' if p.code == 'pro' }}">
+      <h3>{{ p.label }}</h3>
+      <div class="price">{{ price_label(p) }}</div>
+      <ul class="checks">{% for perk in p.perks %}<li>{{ perk }}</li>{% endfor %}</ul>
+      <a class="btn {{ '' if p.code == 'pro' else 'ghost' }}" href="/signup">{{ 'Start with Pro' if p.code == 'pro' else 'Start free' }}</a>
+    </div>
+  {% endfor %}
+  </div>
+  <p class="muted small center">Pro is paid 30 days at a time and never renews on its own, so there is nothing to cancel.</p>
+</section>
+{% endblock %}

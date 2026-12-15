@@ -1,3 +1,7 @@
+import os
+
+os.environ.setdefault("REGLENS_DB", ":memory:")  # tests never touch data/app
+
 from pathlib import Path
 
 import pytest

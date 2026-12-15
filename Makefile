@@ -1,4 +1,4 @@
-.PHONY: install install-full test lint ingest eval eval-retrieval serve docker
+.PHONY: install install-full test lint ingest refresh eval eval-retrieval serve docker
 
 # Lightweight: tests and CI only (models and LLM are faked)
 install:
@@ -32,3 +32,7 @@ serve:
 # Build and run the container (ingests on first start, index kept in a volume)
 docker:
 	docker compose up --build
+
+# Discover new SEBI documents, index them, and email alerts for new circulars
+refresh:
+	reglens-refresh --alerts

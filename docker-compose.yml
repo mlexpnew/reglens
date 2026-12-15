@@ -5,9 +5,8 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - .env            # GROQ_API_KEY, GEMINI_API_KEY, REGLENS_API_KEYS (see .env.example)
+      - .env            # see .env.example
     environment:
-      REGLENS_RATE_LIMIT: "10"
       REGLENS_LOG_LEVEL: INFO
     volumes:
       - reglens-data:/data

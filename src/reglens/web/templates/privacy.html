@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Privacy policy · RegLens{% endblock %}
+{% block content %}
+<article class="card prose">
+<h1>Privacy policy</h1>
+<p class="muted">Written for India's Digital Personal Data Protection Act, 2023 (DPDP Act). {{ company }} is the Data Fiduciary for the personal data described here.</p>
+
+<h2>What we collect and why</h2>
+<table class="table">
+<thead><tr><th>Data</th><th>Why</th><th>Kept for</th></tr></thead>
+<tbody>
+<tr><td>Name, email, password (stored only as a scrypt hash)</td><td>Your account and log-in</td><td>Until you delete your account</td></tr>
+<tr><td>Licence types you select (for example Research Analyst)</td><td>Sending only the alerts that apply to you</td><td>Until you change or delete them</td></tr>
+<tr><td>Questions you ask and the answers given</td><td>Your audit log and your usage limit</td><td>Until you delete them with your account</td></tr>
+<tr><td>Payment order and payment IDs (no card or bank details; Razorpay handles those)</td><td>Activating your plan; tax records</td><td>As long as tax law requires, without your name after account deletion</td></tr>
+<tr><td>Technical logs (request id, timings, masked question text)</td><td>Security and fixing errors</td><td>Up to 90 days</td></tr>
+</tbody></table>
+
+<h2>Identifiers are masked before AI processing</h2>
+<p>Before a question is sent to an AI model, logged or saved, RegLens replaces PAN, Aadhaar, Indian mobile numbers, email addresses and account numbers with tags such as [PAN]. Please still avoid typing client details: RegLens does not need them to answer regulatory questions.</p>
+
+<h2>Who processes data for us</h2>
+<ul>
+<li>AI model providers (currently Groq and Google Gemini) receive the masked question and passages from public SEBI documents to write and check answers.</li>
+<li>Our email provider receives your email address to send alerts.</li>
+<li>Razorpay processes payments under its own privacy policy.</li>
+<li>Our hosting provider stores the database.</li>
+</ul>
+<p>We do not sell personal data or use it for advertising.</p>
+
+<h2>Your rights</h2>
+<ul>
+<li><b>Access:</b> download all your data from Settings at any time.</li>
+<li><b>Correction:</b> update your name and licence types in Settings, or write to us.</li>
+<li><b>Erasure:</b> delete your account in Settings; questions, answers and alert history are erased immediately.</li>
+<li><b>Withdraw consent:</b> turn off alerts or delete your account at any time.</li>
+<li><b>Grievance:</b> write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>. We reply within 7 days and resolve within 30 days. If you are not satisfied, you may approach the Data Protection Board of India.</li>
+</ul>
+
+<h2>Security</h2>
+<p>Passwords are hashed with scrypt, sessions use signed cookies, forms are protected against cross-site requests, and sign-in attempts are rate limited.</p>
+
+<h2>Changes</h2>
+<p>We will email you before any material change to this policy.</p>
+</article>
+{% endblock %}

@@ -426,9 +426,7 @@ def report_markdown(
                 "",
             ]
         out += ["| Metric | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
-        cov = " | ".join(
-            f"{summaries[n]['completed']}/{summaries[n]['questions']}" for n in names
-        )
+        cov = " | ".join(f"{summaries[n]['completed']}/{summaries[n]['questions']}" for n in names)
         out.append(f"| **Coverage (questions run)** | {cov} |")
         for label, key, pct in METRIC_ROWS:
             cells = " | ".join(_fmt(summaries[n][key], pct) for n in names)

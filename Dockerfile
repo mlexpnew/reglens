@@ -6,7 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     HF_HOME=/opt/hf \
     REGLENS_CHROMA_DIR=/data/chroma \
-    REGLENS_RAW_DIR=/data/raw
+    REGLENS_RAW_DIR=/data/raw \
+    REGLENS_DB=/data/app/reglens.db \
+    REGLENS_MANIFEST=/data/sources.csv \
+    REGLENS_SEED_MANIFEST=/app/data/sources.csv
 
 WORKDIR /app
 
@@ -21,9 +24,10 @@ RUN pip install ".[hf,agents,api]"
 RUN python -c "from sentence_transformers import SentenceTransformer, CrossEncoder; \
 SentenceTransformer('BAAI/bge-small-en-v1.5'); CrossEncoder('BAAI/bge-reranker-base')"
 
-COPY data/sources.csv ./data/sources.csv
+COPY data/sources.csv /app/data/sources.csv
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \
+    && mkdir -p /data \
     && useradd --create-home --uid 10001 reglens \
     && mkdir -p /data && chown -R reglens /data /app
 

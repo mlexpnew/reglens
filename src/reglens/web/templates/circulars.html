@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Circulars · RegLens{% endblock %}
+{% block content %}
+<div class="row between"><h1>SEBI circulars</h1><span class="muted small">Index current to {{ as_of.latest_document or 'n/a' }}</span></div>
+<p class="filters">
+  <a href="/app/circulars" class="chip {{ 'on' if not who }}">For my licences</a>
+  {% for code in SELECTABLE %}<a href="/app/circulars?who={{ code }}" class="chip {{ 'on' if who == code }}">{{ AUDIENCE_NAMES[code] }}</a>{% endfor %}
+  <a href="/app/circulars?who=all" class="chip {{ 'on' if who == 'all' }}">All</a>
+</p>
+{% include "_doc_list.html" %}
+{% endblock %}
